@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>接單距離小幫手</title>
+<style>
+/* VOICE everyday work tool for a taxi driver, used one-handed in the car
+   IDEA a taxi meter: big yellow readout of km and minutes
+   PICTURE the meter readout itself, live result
+   COLOUR white ground, ink #16140f, taxi yellow #ffc21a, route green #0a8a4a; night #121212
+   TYPE system sans, heavy numerals
+   LAYOUT one column, meter on top, inputs below; same on phone */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121212);--ink:light-dark(#16140f,#f2f0ea);--mute:light-dark(#6b665c,#a8a39a);--line:light-dark(#e3dfd4,#333);--panel:light-dark(#f7f5ef,#1c1c1c);--taxi:#ffc21a;--go:light-dark(#0a8a4a,#38c47a);--bad:light-dark(#c0322b,#ff6b63)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+.wrap{max-width:640px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-left,0px)) 40px max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:26px;line-height:1.1;margin:4px 0 12px;letter-spacing:-.02em}
+.meter{background:#16140f;color:#fff;border-radius:16px;padding:16px;border:4px solid var(--taxi)}
+.meter .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.meter .big{font-size:clamp(40px,13vw,64px);font-weight:800;color:var(--taxi);line-height:1;font-variant-numeric:tabular-nums}
+.meter .unit{font-size:18px;color:#fff;margin-left:4px;font-weight:600}
+.meter .lab{font-size:14px;color:#cfc9bb}
+.meter .note{font-size:14px;color:#cfc9bb;margin-top:10px;overflow-wrap:anywhere}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+.panel h2{font-size:18px;margin:0 0 8px}
+label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
+textarea,input{width:100%;font-size:16px;line-height:1.4;font-family:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+textarea{min-height:96px;resize:vertical}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button,.btn{appearance:none;border:0;border-radius:12px;min-height:48px;padding:10px 16px;font-weight:700;font-size:17px;line-height:1.2;font-family:inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;flex:1 1 140px}
+.pri{background:var(--taxi);color:#16140f}
+.sec{background:var(--ink);color:var(--bg)}
+.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:active,.btn:active{transform:translateY(1px)}
+button:disabled{opacity:.5}
+.status{font-size:14px;color:var(--mute);margin-top:8px;min-height:1.4em;overflow-wrap:anywhere}
+.status.ok{color:var(--go)}.status.err{color:var(--bad)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.card{white-space:pre-wrap;background:var(--bg);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:16px;overflow-wrap:anywhere}
+.small{font-size:13px;color:var(--mute)}
+details summary{cursor:pointer;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>接單距離小幫手</h1>
+
+<div class="meter" aria-live="polite">
+  <div class="row">
+    <div><div class="lab">開車距離</div><div><span class="big" id="km">--</span><span class="unit">公里</span></div></div>
+    <div><div class="lab">大約車程</div><div><span class="big" id="min">--</span><span class="unit">分鐘</span></div></div>
+  </div>
+  <div class="note" id="meterNote">貼上派車單，按「定位並計算」。</div>
+</div>
+
+<div class="panel">
+  <h2>1. 貼上派車單</h2>
+  <textarea id="order" placeholder="把群組裡的派車單整段貼上來">【派車】
+上車：台中市西屯區台灣大道三段99號
+下車：高鐵台中站
+人數：2</textarea>
+  <label for="addr">上車地點（自動抓出來，可以自己改）</label>
+  <input id="addr" autocomplete="off">
+  <div class="btns">
+    <button class="pri" id="go">📍 定位並計算</button>
+    <a class="btn sec" id="gmap" href="#" target="_blank" rel="noopener">用 Google 地圖導航</a>
+  </div>
+  <div class="status" id="st"></div>
+</div>
+
+<div class="panel">
+  <h2>2. 車卡（一鍵複製，自己貼回群組）</h2>
+  <div class="card" id="card"></div>
+  <div class="btns">
+    <button class="pri" id="copy">複製車卡</button>
+  </div>
+  <div class="status" id="st2"></div>
+</div>
+
+<details class="panel" id="carBox">
+  <summary>我的車子資料與喊話模板</summary>
+  <div class="grid2">
+    <div><label for="f_no">台號</label><input id="f_no" placeholder="例：168"></div>
+    <div><label for="f_model">車型</label><input id="f_model" placeholder="例：Toyota Altis"></div>
+    <div><label for="f_plate">車牌</label><input id="f_plate" placeholder="例：TAA-1234"></div>
+    <div><label for="f_color">車色</label><input id="f_color" placeholder="例：黃色"></div>
+  </div>
+  <label for="f_tpl">喊話模板</label>
+  <textarea id="f_tpl"></textarea>
+  <p class="small">可以用的代號：{台號} {車型} {車牌} {車色} {公里} {分鐘} {上車}。資料只存在這支手機的瀏覽器。</p>
+  <div class="btns"><button class="ghost" id="resetTpl">模板還原預設</button></div>
+</details>
+
+<p class="small">距離與時間由 OpenStreetMap（地址找座標）＋ OSRM（算路線）免費提供，不含即時路況；尖峰時段實際會更久。地址找錯時，請看上方顯示的「找到的位置」，或改按 Google 地圖導航確認。</p>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const DEF_TPL = "{台號} {車色}{車型} {車牌}\n距離約 {公里} 公里，{分鐘} 分鐘到";
+const F = ["f_no","f_model","f_plate","f_color","f_tpl"];
+let last = {km:"--", min:"--"};
+
+function load(){
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem("taxiCar") || "{}"); } catch(e) {}
+  F.forEach(k => { $(k).value = s[k] ?? (k === "f_tpl" ? DEF_TPL : ""); });
+  if (!s.f_no) $("carBox").open = true; // 第一次用先打開，讓你填車子資料
+}
+function save(){
+  const s = {}; F.forEach(k => s[k] = $(k).value);
+  try { localStorage.setItem("taxiCar", JSON.stringify(s)); } catch(e) {}
+  renderCard();
+}
+
+// 從派車單抓上車地址
+function extractAddr(t){
+  const lines = t.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  const key = /^(?:[【\[]?\s*)?(上車地點|上車地址|乘客位置|上車|起點|地點|地址|出發|接)\s*[】\]]?\s*[:：]?\s*/;
+  for (const l of lines) {
+    const m = l.match(key);
+    if (m && l.length > m[0].length + 1) return clean(l.slice(m[0].length));
+  }
+  const addr = t.match(/[一-龥]{1,4}[市縣][一-龥0-9０-９一二三四五六七八九十段巷弄之\-號路街道大]{3,40}/);
+  if (addr) return clean(addr[0]);
+  return clean(lines[0] || "");
+}
+function clean(x){
+  return x.split(/\s*(?:→|->|➡|到|下車|目的地|\/|，|,)\s*/)[0].replace(/\d+\s*[人位]|上車|叫車|派車/g,"").trim();
+}
+
+// 把地址變簡單，找不到時一層一層退
+function variants(a){
+  const v = [];
+  const z = a.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/台/g,"臺").trim();
+  const add = x => { x = x.trim(); if (x && !v.includes(x)) v.push(x); };
+  add(z);
+  add(z.replace(/(\d+樓|[一二三四五六七八九十]+樓|B\d).*$/,""));
+  add(z.replace(/號.*$/,"號"));
+  add(z.replace(/\d+(之\d+)?號.*$/,""));
+  add(z.replace(/\d+弄.*$/,"").replace(/\d+巷.*$/,""));
+  add(z.replace(/[一二三四五六七八九十\d]+段.*$/,""));
+  return v;
+}
+
+// 台灣地址拆成：縣市、區、路段、門牌（OpenStreetMap 用拆開的方式才找得到門牌）
+function parseTW(a){
+  const z = a.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/台/g,"臺").replace(/\s+/g,"")
+    .replace(/(\d)段/g, (_, d) => "零一二三四五六七八九"[+d] + "段");
+  const m = z.match(/^(?:\d{3,6})?([一-龥]{2}[市縣])?([一-龥]{1,3}區|[一-龥]{1,3}?[鄉鎮市])?([一-龥\d]+?(?:路|街|大道|道)(?:[一二三四五六七八九十]+段)?)(?:(\d+)巷)?(?:(\d+)弄)?(?:(\d+)(?:之\d+)?號)?/);
+  if (!m || !m[3]) return null;
+  return {city:m[1] || "", dist:m[2] || "", road:m[3], lane:m[4], alley:m[5], no:m[6]};
+}
+
+function tries(a){
+  const t = [], p = parseTW(a);
+  const must = p && p.dist ? p.dist : "";
+  const S = o => t.push({params:o, label:Object.values(o).join(" "), must});
+  if (p) {
+    if (p.city.endsWith("縣") && p.dist && p.no) S({street:`${p.no} ${p.road}`, city:p.dist, county:p.city});
+    const area = p.city || p.dist;
+    const lane = (p.lane ? p.lane + "巷" : "") + (p.alley ? p.alley + "弄" : "");
+    if (p.no && area) { S({street:`${p.no} ${p.road}${lane}`, city:area}); if (!lane && p.dist && p.city) S({street:`${p.no} ${p.road}`, city:p.dist}); }
+    if (lane && area) S({q:`${p.road}${lane} ${area}`});
+    S({q:`${p.road} ${p.dist} ${p.city}`.trim()});
+  }
+  variants(a).forEach(q => S({q}));
+  return t;
+}
+
+async function geocode(a){
+  const list = tries(a);
+  for (let i = 0; i < list.length; i++) {
+    const qs = Object.entries(list[i].params).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+    const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tw&accept-language=zh-TW&" + qs);
+    if (!r.ok) throw new Error("地址查詢服務忙線（" + r.status + "）");
+    const j = await r.json();
+    if (j.length && list[i].must && !j[0].display_name.includes(list[i].must)) { await new Promise(res => setTimeout(res, 1100)); continue; } // 找到別區的同名路，跳過
+    if (j.length) {
+      const no = ((list[i].params.street || "").match(/^\d+/) || [""])[0];
+      const hasNo = !!no && j[0].display_name.split(", ").some(x => x.replace("號","").split(";").includes(no)); // 結果真的有對到門牌才算精準
+      return {lat:+j[0].lat, lon:+j[0].lon, name:j[0].display_name, used:list[i].label, exact:hasNo};
+    }
+    await new Promise(res => setTimeout(res, 1100)); // 免費服務規定每秒最多 1 次
+  }
+  return null;
+}
+
+function locate(){
+  return new Promise((ok, no) => {
+    if (!navigator.geolocation) return no(new Error("這個瀏覽器不支援定位"));
+    navigator.geolocation.getCurrentPosition(
+      p => ok({lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy}),
+      e => no(new Error(e.code === 1 ? "你拒絕了定位，請到瀏覽器設定允許這個網頁使用位置" : "抓不到目前位置，請確認手機 GPS 有開")),
+      {enableHighAccuracy:true, timeout:15000, maximumAge:30000});
+  });
+}
+
+function straightKm(a, b){
+  const R = 6371, rad = x => x * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat/2)**2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+async function route(a, b){
+  const u = `https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false`;
+  const r = await fetch(u);
+  if (!r.ok) throw new Error("路線服務忙線（" + r.status + "）");
+  const j = await r.json();
+  if (j.code !== "Ok" || !j.routes.length) throw new Error("算不出路線");
+  return {km:j.routes[0].distance / 1000, min:j.routes[0].duration / 60};
+}
+
+function setStatus(el, msg, cls){ el.textContent = msg; el.className = "status " + (cls || ""); }
+function setMeter(km, min, note){
+  last = {km, min};
+  $("km").textContent = km; $("min").textContent = min; $("meterNote").textContent = note;
+  renderCard();
+}
+function updateMapLink(){
+  const a = $("addr").value.trim();
+  $("gmap").href = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(a || "");
+}
+
+async function run(){
+  const a = $("addr").value.trim();
+  const st = $("st");
+  if (!a) return setStatus(st, "請先貼派車單或填上車地點", "err");
+  $("go").disabled = true;
+  try {
+    setStatus(st, "正在抓你的位置…");
+    const [me, place] = await Promise.all([
+      locate(),
+      geocode(a)
+    ]);
+    if (!place) throw new Error("地圖找不到這個地址。可以改成「路名＋門牌」或地標名稱再試，或直接按 Google 地圖導航。");
+    setStatus(st, "正在算路線…");
+    let km, min, how;
+    try {
+      const r = await route(me, place);
+      km = r.km.toFixed(1); min = Math.max(1, Math.round(r.min)); how = "開車路線";
+    } catch(e) {
+      const s = straightKm(me, place);
+      km = "約" + (s * 1.3).toFixed(1); min = "約" + Math.max(1, Math.round(s * 1.3 / 30 * 60)); how = "路線服務沒回應，改用直線距離×1.3 粗估";
+    }
+    setMeter(km, min, `找到的位置：${place.name}` + (place.exact ? "" : `（找不到門牌，用「${place.used}」找到，只準到這條路／這一區，距離可能差 1～3 公里）`));
+    setStatus(st, `完成（${how}；你的定位誤差約 ${Math.round(me.acc)} 公尺）`, "ok");
+  } catch(e) {
+    setStatus(st, e.message, "err");
+  } finally { $("go").disabled = false; }
+}
+
+function fill(tpl){
+  const m = {"台號":$("f_no").value,"車型":$("f_model").value,"車牌":$("f_plate").value,"車色":$("f_color").value,"公里":last.km,"分鐘":last.min,"上車":$("addr").value};
+  return tpl.replace(/\{(台號|車型|車牌|車色|公里|分鐘|上車)\}/g, (_, k) => m[k] || "");
+}
+function renderCard(){ $("card").textContent = fill($("f_tpl").value || DEF_TPL); }
+
+async function copyCard(){
+  const txt = $("card").textContent;
+  try { await navigator.clipboard.writeText(txt); setStatus($("st2"), "已複製，到群組長按貼上就好", "ok"); }
+  catch(e) {
+    const r = document.createRange(); r.selectNodeContents($("card"));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    setStatus($("st2"), "這支手機不讓網頁自動複製，已幫你選取文字，請按「複製」", "err");
+  }
+}
+
+$("order").addEventListener("input", () => { $("addr").value = extractAddr($("order").value); updateMapLink(); renderCard(); });
+$("addr").addEventListener("input", () => { updateMapLink(); renderCard(); });
+$("go").addEventListener("click", run);
+$("copy").addEventListener("click", copyCard);
+$("resetTpl").addEventListener("click", () => { $("f_tpl").value = DEF_TPL; save(); });
+F.forEach(k => $(k).addEventListener("input", save));
+
+load();
+$("addr").value = extractAddr($("order").value);
+updateMapLink(); renderCard();
+}
+</script>
+</body>
+</html>
